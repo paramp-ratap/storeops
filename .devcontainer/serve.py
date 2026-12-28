@@ -25,7 +25,9 @@ def main():
     domain = os.environ["GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"]
     os.environ["FDE_HTTPS_ORIGIN"] = f"https://{name}-8765.{domain}"
     app = Path(__file__).resolve().parent.parent / "app.py"
-    os.execv(sys.executable, [sys.executable, str(app), "--database", str(state / "warehouse.sqlite3")])
+    os.execv(sys.executable, [
+        sys.executable, str(app), "--host", "0.0.0.0", "--database", str(state / "warehouse.sqlite3"),
+    ])
 
 
 if __name__ == "__main__":

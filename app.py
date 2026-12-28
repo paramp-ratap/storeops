@@ -360,13 +360,16 @@ def configured_tokens():
 def main():
     parser = argparse.ArgumentParser(description="Run the local store operations demo.")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--database", type=Path, default=ROOT / "warehouse.sqlite3")
     options = parser.parse_args()
     public_origin = os.getenv("FDE_HTTPS_ORIGIN")
     if public_origin and not re.fullmatch(r"https://[a-z0-9][a-z0-9.-]+(?::[0-9]{1,5})?", public_origin):
         parser.error("FDE_HTTPS_ORIGIN must be a single HTTPS origin without a path.")
+    if options.host != "127.0.0.1" and not public_origin:
+        parser.error("A non-loopback listener requires FDE_HTTPS_ORIGIN.")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    with DemoServer(("127.0.0.1", options.port), options.database, configured_tokens()) as app:
+    with DemoServer((options.host, options.port), options.database, configured_tokens()) as app:
         print(f"StoreOps · http://127.0.0.1:{app.server_port}", flush=True)
         try:
             app.serve_forever()
