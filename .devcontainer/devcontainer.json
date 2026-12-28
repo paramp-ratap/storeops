@@ -1,0 +1,13 @@
+{
+  "name": "StoreOps",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "forwardPorts": [8765],
+  "portsAttributes": {
+    "8765": {
+      "label": "StoreOps",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "postCreateCommand": "python -m pip install 'torch>=2.7,<3' --index-url https://download.pytorch.org/whl/cpu && python -m pip install -r requirements.txt",
+  "postStartCommand": "bash .devcontainer/start.sh"
+}

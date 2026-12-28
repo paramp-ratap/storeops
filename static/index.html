@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StoreOps · Retail Intelligence</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <section id="sign-in" class="sign-in">
+    <form id="token-form" class="panel sign-in-form">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><span>StoreOps</span></div>
+      <h1>Sign in</h1>
+      <label for="token">Workspace access token</label>
+      <input id="token" type="password" autocomplete="off" maxlength="128" required>
+      <button class="primary" disabled>Sign in</button>
+      <p id="sign-in-status" role="status"></p>
+    </form>
+  </section>
+  <aside id="sidebar" class="sidebar" hidden>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><span>StoreOps<small>Retail Intelligence</small></span></div>
+    <nav aria-label="Workspace">
+      <button class="nav-link active" data-page="overview" aria-current="page"><span aria-hidden="true">▦</span> Overview</button>
+      <button class="nav-link" data-page="query"><span aria-hidden="true">⌘</span> SQL Assistant</button>
+      <button class="nav-link" data-page="ingestion"><span aria-hidden="true">⇪</span> Data Imports</button>
+      <button class="nav-link" data-page="vision"><span aria-hidden="true">⊡</span> Image Inspection</button>
+    </nav>
+    <div class="aside-bottom"><i></i> Synthetic demo data</div>
+  </aside>
+  <main id="workspace-content" hidden>
+    <header class="topbar">
+      <div id="breadcrumb">Workspace <span>/</span> Overview</div>
+      <div class="workspace"><span id="workspace-name"></span>
+        <button id="sign-out" class="secondary" type="button">Sign out</button>
+      </div>
+    </header>
+    <div class="main-content">
+      <p id="app-error" class="error" role="alert" hidden></p>
+      <section id="overview" class="page">
+        <div class="page-head">
+          <div><h1>Performance overview</h1><p>Track sales, margins, and product performance across your catalog.</p></div>
+          <div class="filters">
+            <label for="period">Reporting month<select id="period"></select></label>
+            <label for="category">Category<select id="category"><option value="">All categories</option></select></label>
+          </div>
+        </div>
+        <div id="headline" class="kpis" aria-live="polite"></div>
+        <div class="chart-grid">
+          <article class="panel trend-panel">
+            <div class="panel-head"><div><h2>Monthly trend</h2><p id="trend-metric"></p></div>
+              <label class="visually-hidden" for="metric">Chart metric</label><select id="metric"></select></div>
+            <canvas id="trend" height="244" role="img" aria-label="Monthly metric chart"></canvas>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><h2 id="category-chart-title">Category breakdown</h2><p id="category-month"></p></div></div>
+            <div id="category-chart" class="category-chart"></div>
+          </article>
+        </div>
+        <article class="panel">
+          <div class="panel-head"><div><h2>SKU performance</h2><p id="sku-summary"></p></div>
+            <label class="visually-hidden" for="sku-filter">Search products</label>
+            <input id="sku-filter" type="search" placeholder="Search products"></div>
+          <div id="sku-table" class="table-wrap"></div>
+        </article>
+      </section>
+      <section id="query" class="page" hidden>
+        <div class="page-head"><div><h1>SQL Assistant</h1><p>Ask a question about the metrics available in your workspace.</p></div></div>
+        <article class="panel form-panel">
+          <form id="query-form">
+            <label for="question">Question</label>
+            <div class="inline-form"><input id="question" placeholder="Net sales by month" maxlength="240" required><button class="primary">Run query</button></div>
+          </form>
+          <div id="suggestions" class="suggestions" aria-label="Example questions"></div>
+          <p id="query-status" role="status"></p>
+        </article>
+        <article id="query-result" class="panel result" hidden>
+          <div class="panel-head"><h2>Query results</h2><span id="query-timing"></span></div>
+          <div id="query-table" class="table-wrap"></div>
+          <details><summary>Generated SQL and parameters</summary><pre id="query-sql"></pre></details>
+        </article>
+      </section>
+      <section id="ingestion" class="page" hidden>
+        <div class="page-head"><div><h1>Data imports</h1><p>Queue monthly SKU records for your workspace.</p></div></div>
+        <article class="panel form-panel">
+          <p id="import-restricted" hidden>Importing financial data requires the Finance role.</p>
+          <form id="import-form">
+            <div class="panel-head compact"><label for="payload">JSON payload</label><button class="secondary" id="load-payload" type="button">Load example</button></div>
+            <textarea id="payload" rows="16" maxlength="250000" required spellcheck="false" placeholder='{"records": […]}'></textarea>
+            <div class="actions"><button class="primary">Queue import</button><span id="import-status" role="status"></span></div>
+          </form>
+          <pre id="import-result" hidden></pre>
+        </article>
+      </section>
+      <section id="vision" class="page" hidden>
+        <div class="page-head"><div><h1>Image inspection</h1><p>Locate pepperoni and mushrooms using a detector fine-tuned on synthetic pizza images.</p></div></div>
+        <div class="vision-grid">
+          <article class="panel form-panel image-panel">
+            <div class="actions"><button class="secondary" id="upload-photo" type="button">Upload image</button>
+              <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+              <button id="sample" class="secondary">Load sample</button>
+              <button id="inspect" class="primary" disabled>Run detection</button></div>
+            <div class="image-stage"><p id="image-placeholder">Choose an image or load the synthetic sample.</p><canvas id="photo-canvas" aria-label="Inspection image with detection boxes" role="img" hidden></canvas></div>
+          </article>
+          <article class="panel form-panel"><h2>Detections</h2><p id="vision-status" role="status">JPEG, PNG, or WebP · 4 MB maximum</p><ul id="detections"></ul></article>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
