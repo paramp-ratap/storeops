@@ -7,6 +7,7 @@ import uuid
 from contextlib import contextmanager
 
 
+STORES = {"central": "Central Kitchen", "west": "West Kitchen"}
 PRODUCTS = {
     "Pizza": ["Classic Margherita", "Smoky Pepperoni", "Garden Supreme", "Farmhouse",
               "BBQ Chicken", "Four Cheese", "Spicy Paneer", "Double Mushroom"],
@@ -145,8 +146,7 @@ def initialize(path):
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM products LIMIT 1").fetchone():
             return
-        db.executemany("INSERT INTO stores VALUES (?, ?)",
-                       [("central", "Central Kitchen"), ("west", "West Kitchen")])
+        db.executemany("INSERT INTO stores VALUES (?, ?)", STORES.items())
         catalog = [
             (f"SKU-{category[:2].upper()}{index:02}", name, category)
             for category, names in PRODUCTS.items()

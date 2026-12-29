@@ -23,7 +23,9 @@ To run Python directly with your own credentials, set `FDE_CENTRAL_TOKEN`, `FDE_
 
 ## GitHub Codespaces preview
 
-On GitHub, open **Code → Codespaces → Create codespace on main**. Setup installs the CPU detector dependencies and starts StoreOps on forwarded port **8765**. Open the port from the Codespaces **Ports** panel. Keep the forwarded port private to restrict the preview to your GitHub account.
+On GitHub, open **Code → Codespaces → Create codespace on main**. Setup installs the CPU detector dependencies, starts a local Qwen2.5-Coder 1.5B model server, and starts StoreOps on forwarded port **8765**. Open the port from the Codespaces **Ports** panel. Keep the forwarded port private to restrict the preview to your GitHub account.
+
+The first startup downloads about 1.1 GB of Qwen weights and a portable llama.cpp CPU runtime. The installer checks both downloads against pinned SHA-256 digests and caches them under the StoreOps state directory. The model listens on loopback port `11434` inside the container. Only the app needs a forwarded port. If you provide your own `FDE_LOCAL_MODEL`, start that model server before running StoreOps.
 
 The startup task generates distinct preview credentials in `~/.local/state/storeops/credentials.json` (or under `$XDG_STATE_HOME`, when set). Open this file in your codespace and copy the token for your role into the sign-in field. Private credentials and the preview database are stored outside the checkout. To use Codespaces secrets, name them `FDE_CENTRAL_TOKEN`, `FDE_WEST_TOKEN`, and `FDE_OPERATIONS_TOKEN`. Existing secrets take precedence over generated values.
 
@@ -44,9 +46,19 @@ The overview supports month, category and metric filters, monthly trends, catego
 
 ## Text-to-SQL
 
-Try `net sales by month`, `gross margin by category in 2026-12`, or `top 5 SKUs by units for Pizza in 2026-12`. The built-in interpreter supports metric aliases, totals, monthly/category/SKU grouping, category and month filters, and top or bottom rankings.
+Every question goes through a local AI model. The model chooses a catalog metric, grouping, filters, and optional ranking from the meaning of the question. Try “How many items did we move each month?” or “Which three pizzas earned the most operating profit in December 2026?”
 
-For broader paraphrases, set `FDE_LOCAL_MODEL` to a model served by a local Chat Completions-compatible endpoint. The endpoint must respond to `POST /v1/chat/completions` on loopback port `11434` or the port in `FDE_MODEL_PORT`. The server only sends the entered question and authorized schema labels to that endpoint. The model proposes a structured plan, which is checked against the role's metric catalog and a fixed set of dimensions, filters, and limits before SQL compilation.
+Start a local model server, then set `FDE_LOCAL_MODEL` before starting StoreOps. For example, with [Ollama](https://docs.ollama.com/api/openai-chat-completions) running on Windows:
+
+```powershell
+ollama pull qwen2.5-coder:3b
+$env:FDE_LOCAL_MODEL = 'qwen2.5-coder:3b'
+.\Start-StoreOps.ps1
+```
+
+The endpoint must support `POST /v1/chat/completions` with a JSON-schema response format on loopback port `11434` or the port in `FDE_MODEL_PORT`. Start the model server in the same host or container as StoreOps. With no model configured, only SQL Assistant is unavailable. It reports the setup error instead of supplying template results.
+
+The planner sends the question and the public catalog schema to the local model. It sends no warehouse rows, credentials, or query results. The server validates the proposed plan and enforces role permissions before compiling SQL. The model may identify a workspace named in the question. Store scope always comes from the authenticated session. Unsupported questions receive a clarification prompt.
 
 The service derives store scope from the authenticated session. It binds store and filter values as parameters and runs server-compiled SQL through SQLite in read-only mode with an authorizer, a query deadline, and a row cap of 50. The audit table records role, store, template, outcome, and duration. Raw questions, results, and credentials are excluded from those audit records.
 

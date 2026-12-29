@@ -13,6 +13,9 @@
     "8765": {
       "label": "StoreOps",
       "onAutoForward": "openBrowser"
+    },
+    "11434": {
+      "onAutoForward": "ignore"
     }
   },
   "postCreateCommand": "python -m pip install 'torch>=2.7,<3' --index-url https://download.pytorch.org/whl/cpu && python -m pip install -r requirements.txt",

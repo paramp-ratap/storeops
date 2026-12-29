@@ -10,6 +10,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from queue import Queue
 from unittest.mock import patch
 
 from app import DemoServer, Session, configured_tokens
@@ -18,16 +20,49 @@ from query_agent import run_query
 from warehouse import COUNTS, MEASURES, metric_catalog
 
 
+class ModelHandler(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def do_POST(self):
+        if self.path != "/v1/chat/completions":
+            self.send_error(404)
+            return
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.requests.put(request)
+        reply = self.server.replies.get(timeout=2)
+        body = json.dumps({"choices": [{
+            "finish_reason": "stop", "message": {"content": json.dumps(reply)},
+        }]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def proposed(metric, **changes):
+    return {"decision": "query", "workspace": None, "metric": metric, "group": None,
+            "category": None, "period": None, "rank": None, "limit": 50, **changes}
+
+
 class StoreOpsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory()
         cls.database = Path(cls.directory.name) / "test.sqlite3"
-        cls.server = DemoServer(("127.0.0.1", 0), cls.database, {
-            "central": Session("central", "finance"),
-            "west": Session("west", "finance"),
-            "ops": Session("central", "operations"),
-        })
+        cls.model_server = ThreadingHTTPServer(("127.0.0.1", 0), ModelHandler)
+        cls.model_server.requests = Queue()
+        cls.model_server.replies = Queue()
+        cls.model_thread = threading.Thread(target=cls.model_server.serve_forever)
+        cls.model_thread.start()
+        with patch.dict(os.environ, {"FDE_LOCAL_MODEL": "fixture-model",
+                                     "FDE_MODEL_PORT": str(cls.model_server.server_port)}):
+            cls.server = DemoServer(("127.0.0.1", 0), cls.database, {
+                "central": Session("central", "finance"),
+                "west": Session("west", "finance"),
+                "ops": Session("central", "operations"),
+            })
         cls.thread = threading.Thread(target=cls.server.serve_forever)
         cls.thread.start()
 
@@ -36,6 +71,9 @@ class StoreOpsTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join()
+        cls.model_server.shutdown()
+        cls.model_server.server_close()
+        cls.model_thread.join()
         cls.directory.cleanup()
 
     def request(self, path, *, token="central", body=None, key=None, method=None,
@@ -61,6 +99,15 @@ class StoreOpsTest(unittest.TestCase):
             with error:
                 return error.code, json.load(error)
 
+    def ask(self, question, plan, **options):
+        self.model_server.replies.put(plan)
+        result = self.request("/api/query", body={"question": question}, **options)
+        model_request = self.model_server.requests.get_nowait()
+        self.assertEqual(model_request["model"], "fixture-model")
+        self.assertEqual(model_request["response_format"]["type"], "json_schema")
+        self.assertEqual(model_request["messages"][-1], {"role": "user", "content": question})
+        return result
+
     def test_private_credentials_and_browser_sessions(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(SystemExit):
@@ -82,10 +129,10 @@ class StoreOpsTest(unittest.TestCase):
             self.assertIn(flag, session)
         cookie = {"Cookie": session.split(";")[0]}
         self.assertEqual(self.request("/api/catalog", token=None, headers=cookie)[1]["role"], "operations")
-        self.assertEqual(self.request("/api/query", token=None, headers={**cookie, **origin},
-                                      body={"question": "net sales"})[0], 403)
-        self.assertEqual(self.request("/api/query", token=None, headers={**cookie, **origin},
-                                      body={"question": "units"})[0], 200)
+        self.assertEqual(self.ask("net sales", proposed("net_sales"), token=None,
+                                  headers={**cookie, **origin})[0], 403)
+        self.assertEqual(self.ask("units", proposed("units"), token=None,
+                                  headers={**cookie, **origin})[0], 200)
         self.assertEqual(self.request("/api/query", token=None, headers=cookie,
                                       body={"question": "units"})[0], 403)
         self.assertEqual(self.request("/api/session", token=None, method="DELETE",
@@ -108,40 +155,47 @@ class StoreOpsTest(unittest.TestCase):
         self.assertEqual(self.request("/api/dashboard?category=Pizza")[1]["skus"][0]["category"], "Pizza")
 
     def test_query_guardrails_and_metric_coverage(self):
-        status, response = self.request("/api/query", body={
-            "question": "Top 5 SKUs by operating profit in 2026-12",
-        })
+        status, response = self.ask(
+            "Which five items made us the most money in December?",
+            proposed("operating_profit", group="sku", period="2026-12", rank="top", limit=5),
+        )
         self.assertEqual(status, 200, response)
         self.assertEqual(len(response["rows"]), 5)
         self.assertEqual(response["parameters"]["store"], "central")
         self.assertIn(":store", response["sql"])
-        result = self.request("/api/query", body={"question": "Net sales by month"}, token="west")
+        self.assertEqual(response["model"], "fixture-model")
+        result = self.ask("Net sales by month", proposed("net_sales", group="month"), token="west")
         self.assertEqual(result[1]["parameters"]["store"], "west")
-        self.assertEqual(self.request("/api/query", body={"question": "net sales"}, token="ops")[0], 403)
-        for question in ("show all stores", "units; DROP TABLE facts", "top 99 skus by units"):
-            self.assertEqual(self.request("/api/query", body={"question": question})[0], 400)
+        self.assertEqual(self.ask("net sales", proposed("net_sales"), token="ops")[0], 403)
+        self.assertEqual(self.ask("Central Kitchen sales", proposed("net_sales"), token="west")[0], 403)
+        self.assertEqual(self.ask("Compare store sales", proposed("net_sales", workspace="other"),
+                                  token="west")[0], 403)
+        self.assertEqual(self.ask("What should we investigate?", proposed(None, decision="clarify"))[0],
+                         422)
+        self.assertEqual(self.ask("What will our sales be in 2035?",
+                                  proposed("net_sales", period="2026-01"))[0], 422)
+        for plan in (proposed("units", limit=99), proposed("net_sales", store="central"),
+                     proposed("raw_sql"), "SELECT * FROM facts"):
+            self.assertEqual(self.ask("example question", plan)[0], 502)
         for finance in (False, True):
             for definition in metric_catalog(finance):
                 key = definition["key"]
                 expected = self.request(f"/api/dashboard?metric={key}&period=2026-12",
                                         token="central" if finance else "ops")[1]["trend"][-1]["value"]
+                self.model_server.replies.put(proposed(key, period="2026-12"))
                 result = run_query(self.database, "central", "finance" if finance else "operations",
-                                   f"{key.replace('_', ' ')} in 2026-12", finance)
+                                   key, finance, self.server.query_planner)
+                self.model_server.requests.get_nowait()
                 self.assertEqual(result["rows"][0]["value"], expected, key)
         with closing(sqlite3.connect(self.database)) as db:
             outcomes = db.execute("SELECT DISTINCT outcome FROM query_audit").fetchall()
         self.assertEqual({outcome for (outcome,) in outcomes}, {"success", "rejected"})
 
-    def test_local_model_reuses_verified_plan(self):
-        from query_agent import Plan
-
-        with patch.dict(os.environ, {"FDE_LOCAL_MODEL": "test-model"}), patch(
-            "query_agent.interpret_with_model", return_value=Plan("units", "month", None, None, None, 12)
-        ) as model:
-            result = run_query(self.database, "west", "operations", "monthly volume please", False)
-        self.assertEqual(len(result["rows"]), 12)
-        self.assertEqual(result["parameters"]["store"], "west")
-        model.assert_called_once_with("monthly volume please", False, "test-model")
+    def test_model_is_required_even_for_a_standard_question(self):
+        with patch.object(self.server, "query_planner", None):
+            status, result = self.request("/api/query", body={"question": "net sales by month"})
+        self.assertEqual(status, 503)
+        self.assertIn("AI planner is not configured", result["error"])
 
     def wait_for_job(self, job_id):
         for _ in range(40):

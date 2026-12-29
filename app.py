@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import detector
-from query_agent import run_query
+from query_agent import ClarificationRequired, InvalidPlan, PlannerUnavailable, QueryPlanner, run_query
 from warehouse import (
     COUNTS, MEASURES, PERIODS, PRODUCTS, connection, create_job, dashboard,
     initialize, metric_catalog, next_job,
@@ -85,6 +85,7 @@ class DemoServer(ThreadingHTTPServer):
     def __init__(self, address, database, tokens):
         self.database = database
         self.tokens = tokens
+        self.query_planner = QueryPlanner.from_environment()
         self.sessions = {}
         self.session_lock = threading.Lock()
         self.wake_worker = threading.Event()
@@ -174,6 +175,9 @@ class Handler(BaseHTTPRequestHandler):
             status, response = error.status, {"error": str(error)}
         except PermissionError as error:
             status, response = 403, {"error": str(error)}
+        except (ClarificationRequired, InvalidPlan, PlannerUnavailable) as error:
+            status = {ClarificationRequired: 422, InvalidPlan: 502, PlannerUnavailable: 503}[type(error)]
+            response = {"error": str(error)}
         except (ValueError, RecursionError) as error:
             status, response = 400, {"error": str(error) if isinstance(error, ValueError)
                                      else "JSON nesting is too deep."}
@@ -289,7 +293,9 @@ class Handler(BaseHTTPRequestHandler):
             question = self.read_json().get("question")
             if not isinstance(question, str) or not 1 <= len(question.strip()) <= 240:
                 raise ApiError(400, "Enter a question between 1 and 240 characters.")
-            return 200, run_query(database, actor.store, actor.role, question, actor.finance)
+            return 200, run_query(
+                database, actor.store, actor.role, question, actor.finance, self.server.query_planner,
+            )
         if route == ("POST", "/api/ingestions"):
             if not actor.finance:
                 raise PermissionError("This workspace role cannot import financial records.")

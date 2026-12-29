@@ -322,7 +322,7 @@ byId("query-form").addEventListener("submit", async (event) => {
   if (button.disabled) return;
   button.disabled = true;
   byId("query-result").hidden = true;
-  setStatus("query-status", "Running query…");
+  setStatus("query-status", "Planning and running query…");
   try {
     const result = await api("query", { body: { question: byId("question").value } });
     if (version !== state.workspaceVersion) return;
@@ -331,7 +331,7 @@ byId("query-form").addEventListener("submit", async (event) => {
     ]), result.rows.map((row) => result.columns.map((field) => field === "value"
       ? displayValue(result.metric, row[field]) : row[field])));
     byId("query-sql").textContent = result.sql + "\n\n" + JSON.stringify(result.parameters, null, 2);
-    byId("query-timing").textContent = result.elapsed_ms + " ms";
+    byId("query-timing").textContent = result.model + " · " + result.elapsed_ms + " ms";
     byId("query-result").hidden = false;
     setStatus("query-status", "");
   } catch (error) {
